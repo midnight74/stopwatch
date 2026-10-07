@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1217">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0} img{max-width:100%} [hidden]{display:none!important}
+</style>
+<title>Track Split Board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+/* Layout: scoreboard grid of athlete tiles under a slim control bar; sheets slide over for roster/export/sessions */
+:root{
+  --bg:#eef1f4; --surface:#ffffff; --fg:#10161d; --muted:#5b6673; --line:#d3d9e0;
+  --run:#0a64c8; --run-tint:#e3eefb; --rest:#b86e00; --rest-tint:#fbf0de; --over:#c62828; --over-tint:#fbe4e4;
+  --btn:#10161d; --btn-fg:#ffffff;
+  --display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
+  --body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0d1217; --surface:#17202a; --fg:#eef2f6; --muted:#8b97a5; --line:#2a3542;
+  --run:#5aa9ff; --run-tint:#132b45; --rest:#f2a531; --rest-tint:#3a2a10; --over:#ff6b6b; --over-tint:#401818;
+  --btn:#eef2f6; --btn-fg:#0d1217; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0d1217; --surface:#17202a; --fg:#eef2f6; --muted:#8b97a5; --line:#2a3542;
+  --run:#5aa9ff; --run-tint:#132b45; --rest:#f2a531; --rest-tint:#3a2a10; --over:#ff6b6b; --over-tint:#401818;
+  --btn:#eef2f6; --btn-fg:#0d1217; color-scheme:dark }
+*{box-sizing:border-box}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;padding:10px 12px 16px;max-width:900px;margin:0 auto}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:2px solid var(--run);outline-offset:2px}
+
+.top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sess{flex:1 1 160px;min-width:0;font-family:var(--display);font-weight:700;font-size:22px;letter-spacing:.01em;background:transparent;border:0;border-bottom:1px dashed var(--line);padding:2px 0}
+.topbtn{flex:none;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 12px;font-weight:600;font-size:13px}
+.topbtn.arm{background:var(--btn);color:var(--btn-fg);border-color:var(--btn)}
+.fields{display:flex;gap:8px;margin-top:8px}
+.field{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.field label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
+.field input{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 8px;width:100%;font-variant-numeric:tabular-nums}
+.chips{display:flex;gap:4px;margin-top:6px;overflow-x:auto;scrollbar-width:none}
+.chip{flex:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 10px;font-size:13px;font-weight:600}
+.chip.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+
+.bar{display:grid;grid-template-columns:1.7fr 1fr 1fr 1fr 1fr;gap:6px;margin:10px 0}
+.bar button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:10px 2px;font-weight:600;font-size:13px}
+.bar button.on{background:var(--over);border-color:var(--over);color:var(--surface)}
+.bar .go{background:var(--run);border-color:var(--run);color:#fff;font-family:var(--display);font-size:20px;letter-spacing:.06em;font-weight:700}
+:root[data-theme="dark"] .bar .go{color:#0d1217}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .bar .go{color:#0d1217}}
+.bar button:disabled{opacity:.4}
+
+.grid{display:grid;gap:6px;grid-template-columns:repeat(var(--cols,4),minmax(0,1fr))}
+.tile{position:relative;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 6px 6px;text-align:left;min-height:104px;display:flex;flex-direction:column;gap:2px;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.tile::before{content:"";position:absolute;inset:0 0 auto 0;height:4px;background:var(--line)}
+.tile .nm{font-weight:600;font-size:13px;padding-right:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-top:2px}
+.tile .st{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:600}
+.tile .clk{font-family:var(--display);font-weight:700;font-size:clamp(22px,6.4vw,38px);line-height:1;font-variant-numeric:tabular-nums;margin-top:auto}
+.tile .sub{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;line-height:1.3;min-height:2.6em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tile .sub.reps{font-family:var(--display);font-size:13px;font-weight:600;color:var(--fg)}
+.tile.running{border-color:var(--run);background:var(--run-tint)}
+.tile.running::before{background:var(--run)}
+.tile.running .clk,.tile.running .st{color:var(--run)}
+.tile.resting{border-color:var(--rest);background:var(--rest-tint)}
+.tile.resting::before{background:var(--rest)}
+.tile.resting .clk,.tile.resting .st{color:var(--rest)}
+.tile.over{border-color:var(--over);background:var(--over-tint)}
+.tile.over::before{background:var(--over)}
+.tile.over .clk,.tile.over .st{color:var(--over)}
+.tile.done{opacity:.55;border-style:dashed}
+.tile.done .st{color:var(--fg)}
+.tile.endpick{outline:3px dashed var(--over);outline-offset:-3px}
+.tile.flash{animation:fl .35s}
+@keyframes fl{from{filter:brightness(1.5)}to{filter:none}}
+@media (prefers-reduced-motion:reduce){.tile.flash{animation:none}}
+
+.groups{display:flex;gap:4px;align-items:center;margin-top:8px;overflow-x:auto;scrollbar-width:none}
+.groups .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;margin-right:4px;flex:none}
+.chip.pick.on{background:var(--run);border-color:var(--run);color:var(--surface)}
+.tile.sel{outline:3px solid var(--run);outline-offset:-3px}
+.tile .gp{position:absolute;top:7px;right:6px;font-size:10px;font-weight:700;color:var(--muted)}
+.splits{margin-top:14px}
+.splits h3{font-family:var(--display);font-size:20px;margin:0 0 6px;display:flex;justify-content:space-between;align-items:baseline}
+.splits h3 small{font-family:var(--body);font-size:12px;font-weight:500;color:var(--muted)}
+.tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.splits table{border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px;min-width:100%}
+.splits th,.splits td{padding:6px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+.splits tr:last-child td{border-bottom:0}
+.splits th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.splits th:first-child,.splits td:first-child{text-align:left;position:sticky;left:0;background:var(--surface);max-width:110px;overflow:hidden;text-overflow:ellipsis;border-right:1px solid var(--line)}
+.splits td .t{font-family:var(--display);font-size:16px;font-weight:600}
+.splits td .rs{display:block;font-size:10.5px;color:var(--muted)}
+.splits td .pc{display:block;font-size:11px;font-weight:600;color:var(--fg)}
+.repedit small{flex:none;color:var(--muted);font-size:12px}
+.splits td.best .t{color:var(--run);font-weight:700}
+.splits td.live .t{color:var(--run)}
+.splits td.avg{color:var(--muted)}
+.athbtn{background:none;border:0;padding:0;margin:0;text-align:left;font-weight:600;width:100%;display:block;overflow:hidden;text-overflow:ellipsis}
+.athbtn .rs{display:block;font-size:10.5px;font-weight:600;color:var(--run);text-decoration:underline dotted}
+.splits td[data-i]{cursor:pointer}
+.repedit{display:flex;gap:8px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-variant-numeric:tabular-nums}
+.repedit b{flex:none;width:32px;color:var(--muted);font-size:12px}
+.repedit span{flex:1;font-family:var(--display);font-size:18px;font-weight:600}
+.repedit input{width:96px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.panel h3{font-family:var(--display);font-size:18px;margin:6px 0 0}
+.splits .empty{padding:12px;color:var(--muted);font-size:13px}
+.hint{font-size:12px;color:var(--muted);margin:10px 2px 0;line-height:1.45}
+
+.sheet{position:fixed;inset:0;background:color-mix(in srgb,var(--fg) 35%,transparent);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+.panel{background:var(--bg);width:100%;max-width:700px;max-height:88%;overflow:auto;border-radius:14px 14px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px}
+.panel h2{font-family:var(--display);font-size:24px;margin:0;display:flex;justify-content:space-between;align-items:center}
+.panel h2 button{font-family:var(--body);font-size:14px;border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:6px 12px}
+.panel p{margin:0;color:var(--muted);font-size:13px;line-height:1.45}
+.panel textarea{width:100%;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:14px;line-height:1.5;resize:vertical}
+.panel pre{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12px;line-height:1.5;overflow-x:auto;margin:0;white-space:pre;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row button{flex:1 1 120px;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:10px;font-weight:600}
+.row button.pri{background:var(--btn);color:var(--btn-fg);border-color:var(--btn)}
+.row button.warn{color:var(--over);border-color:var(--over)}
+.toast{font-size:13px;font-weight:600;color:var(--run);min-height:18px}
+.list{display:flex;flex-direction:column;gap:6px}
+.item{display:flex;gap:8px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.item div{flex:1;min-width:0}
+.item b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item small{color:var(--muted)}
+.item button{border:1px solid var(--line);background:transparent;border-radius:6px;padding:6px 10px;font-size:13px;font-weight:600}
+.item button.arm{color:var(--over);border-color:var(--over)}
+</style>
+</head>
+<body>
+
+
+<div class="top">
+  <input id="sessName" class="sess" aria-label="Session name">
+  <button class="topbtn" id="openSessions2">Sessions</button>
+  <button class="topbtn" id="newTop">New session</button>
+</div>
+<div class="toast" id="newNote" hidden aria-live="polite" style="margin-top:4px"></div>
+<div class="fields">
+  <div class="field"><label for="dist">Rep distance</label><input id="dist" placeholder="400m"></div>
+  <div class="field"><label for="restT">Rest target (sec)</label><input id="restT" inputmode="numeric" placeholder="90"></div>
+</div>
+<div class="chips" id="chips"></div>
+
+<div class="groups" id="groups"></div>
+<div class="bar">
+  <button class="go" id="goAll">GO ALL</button>
+  <button id="undo">Undo</button>
+  <button id="endMode">End</button>
+  <button id="openRoster">Roster</button>
+  <button id="openExport">Results</button>
+</div>
+
+<div class="grid" id="grid"></div>
+<section class="splits"><h3>Rep times <small>pace per mile under each time · tap a row to set distances</small></h3><div class="tblwrap" id="tbl"></div></section>
+<p class="hint">Tap a tile to start that athlete, tap again at the finish to record the rep and start their rest clock. GO starts every athlete in the chosen group who isn't running; choose Pick to tap tiles for a one-off group. Tiles turn red when rest passes the target. To finish an athlete's workout, tap End, then tap their tile (a running athlete gets their final rep recorded first). Tap a finished tile in End mode to bring them back. Athletes use the Rep distance at the top unless you give them their own: tap their row in Rep times. <button id="openSessions" class="chip" style="margin-left:4px">Saved sessions</button></p>
+
+<div class="sheet" id="sheetRoster" hidden><div class="panel">
+  <h2>Roster <button data-close>Done</button></h2>
+  <p>One athlete per line, up to 16. Add a comma and a group to start groups separately, e.g. <b>Ana, Milers</b>. Changing names keeps times already recorded for that slot.</p>
+  <textarea id="rosterText" rows="10"></textarea>
+  <div class="row"><button class="pri" id="saveRoster">Apply roster</button></div>
+</div></div>
+
+<div class="sheet" id="sheetAth" hidden><div class="panel">
+  <h2><span id="athTitle"></span> <button data-close>Done</button></h2>
+  <div class="field"><label for="athDist">Distance for current and upcoming reps</label><input id="athDist" autocomplete="off"></div>
+  <div class="chips" id="athChips" style="margin-top:0"></div>
+  <p>Type any distance, e.g. 350m, 2K or 1 lap. Leave blank to follow the Rep distance at the top of the board.</p>
+  <div class="row"><button id="athClear">Follow board distance</button><button id="athGroup">Apply to group</button></div>
+  <h3>Completed reps</h3>
+  <div class="list" id="athReps"></div>
+</div></div>
+
+<div class="sheet" id="sheetExport" hidden><div class="panel">
+  <h2>Results <button data-close>Done</button></h2>
+  <div class="row"><button class="pri" id="copyText">Copy summary</button><button id="copyCsv">Copy CSV</button><button id="saveSess">Save session</button></div>
+  <div class="toast" id="toast" aria-live="polite"></div>
+  <pre id="exportPre"></pre>
+  <textarea id="fallback" rows="6" hidden aria-label="Text to copy"></textarea>
+</div></div>
+
+<div class="sheet" id="sheetSessions" hidden><div class="panel">
+  <h2>Saved sessions <button data-close>Done</button></h2>
+  <p>Saved on this phone's browser only. Use Copy summary or Copy CSV to archive results in email, Drive or a spreadsheet.</p>
+  <div class="list" id="sessList"></div>
+</div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const KEY_CUR='tsb_current', KEY_SAVED='tsb_sessions';
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+const EXAMPLE=['Ana (example), Distance','Ben, Distance','Cora, Distance','Dev, Distance','Eli, Distance','Fay, Distance','Gus, Sprint','Hana, Sprint','Ike, Sprint','Jo, Sprint','Kai, Sprint','Lu, Sprint'];
+function parse(line){const i=line.lastIndexOf(',');return i>0?[line.slice(0,i).trim(),line.slice(i+1).trim()]:[line.trim(),'']}
+function today(){return new Date().toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}
+function mkAth(name,i,group){return {id:i,name,group:group||'',state:'idle',t0:0,lastStop:0,pendRest:null,dist:'',reps:[]}}
+function newSession(names){return {id:Date.now(),name:'Practice '+today(),distance:'400m',restTarget:90,created:Date.now(),athletes:names.map((l,i)=>{const [n,g]=parse(l);return mkAth(n,i,g)})}}
+
+let S=store.get(KEY_CUR)||newSession(EXAMPLE);
+let undoStack=[];
+function save(){store.set(KEY_CUR,S);renderTable()}
+function snap(){undoStack.push(JSON.stringify(S.athletes));if(undoStack.length>40)undoStack.shift();$('undo').disabled=false}
+
+// ---- time formatting ----
+function fmt(ms,up){ // tenths; recorded marks round up (hand-timing rule)
+  if(ms==null)return '—';
+  let t=up?Math.ceil(ms/100):Math.floor(ms/100);
+  const tenth=t%10;t=Math.floor(t/10);
+  const s=t%60,m=Math.floor(t/60);
+  return m?`${m}:${String(s).padStart(2,'0')}.${tenth}`:`${s}.${tenth}`;
+}
+const secs=ms=>(Math.ceil(ms/100)/10).toFixed(1);
+// distance text -> meters ("400m", "400", "1.5k", "mile", "2 mi", "300yd", "2 laps"); null if unreadable
+function meters(d){
+  const m=String(d||'').trim().toLowerCase().match(/^(\d*\.?\d+)?\s*([a-z]*)$/); if(!m)return null;
+  const u=m[2], n=m[1]!=null?parseFloat(m[1]):(u?1:NaN); if(!(n>0))return null;
+  if(u===''||u==='m'||u==='meter'||u==='meters'||u==='metre'||u==='metres')return n;
+  if(u==='k'||u==='km'||u==='kms')return n*1000;
+  if(u==='mi'||u==='mile'||u==='miles')return n*1609.344;
+  if(u==='y'||u==='yd'||u==='yds'||u==='yard'||u==='yards')return n*0.9144;
+  if(u==='lap'||u==='laps')return n*400;
+  return null;
+}
+function pace(r){ // per-mile pace for a rep, "5:22", or '' when the distance can't be read
+  const mt=meters(r.dist); if(!mt)return '';
+  const t=Math.round(r.time/1000*1609.344/mt);
+  return `${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}`;
+}
+
+// ---- timing actions ----
+function start(a,now){
+  a.pendRest=a.state==='resting'?now-a.lastStop:null;
+  a.dist=a.own||S.distance||'';a.t0=now;a.state='running';
+}
+function stop(a,now){
+  a.reps.push({n:a.reps.length+1,dist:a.dist,time:now-a.t0,rest:a.pendRest});
+  a.state='resting';a.lastStop=now;
+}
+let curGroup='', picking=false, picked=new Set(), ending=false;
+function groupList(){return [...new Set(S.athletes.map(a=>a.group).filter(Boolean))]}
+function inGroup(a,i){return picking?picked.has(i):(!curGroup||a.group===curGroup)}
+function goLabel(){$('goAll').textContent=picking?`GO ${picked.size} PICKED`:curGroup?`GO ${curGroup.toUpperCase()}`:'GO ALL';$('goAll').disabled=picking&&!picked.size}
+function renderGroups(){
+  const c=$('groups');c.innerHTML='<span class="lbl">Start</span>';
+  const mk=(label,on,fn,cls)=>{const b=document.createElement('button');b.className='chip'+(cls?' '+cls:'')+(on?' on':'');b.textContent=label;b.addEventListener('click',fn);c.appendChild(b)};
+  mk('All',!picking&&!curGroup,()=>{picking=false;curGroup='';refresh()});
+  groupList().forEach(g=>mk(g,!picking&&curGroup===g,()=>{picking=false;curGroup=g;refresh()}));
+  mk(picking?'Picking…':'Pick',picking,()=>{picking=!picking;picked.clear();if(picking&&ending)setEnding(false);refresh()},'pick');
+}
+function refresh(){renderGroups();goLabel();S.athletes.forEach((a,i)=>paint(i))}
+function setEnding(on){ending=on;$('endMode').classList.toggle('on',on);$('endMode').textContent=on?'Done':'End';if(on&&picking){picking=false;picked.clear();renderGroups();goLabel()}S.athletes.forEach((a,i)=>paint(i))}
+$('endMode').addEventListener('click',()=>setEnding(!ending));
+function tap(i){
+  if(ending){
+    const now=Date.now(),a=S.athletes[i];snap();
+    if(a.state==='done'){a.state=a.reps.length?'resting':'idle';a.lastStop=now;a.doneAt=null}
+    else{if(a.state==='running')stop(a,now);a.state='done';a.doneAt=now}
+    save();paint(i,true);return}
+  if(S.athletes[i].state==='done')return;
+  if(picking){picked.has(i)?picked.delete(i):picked.add(i);paint(i);goLabel();return}
+  const now=Date.now(); const a=S.athletes[i]; snap();
+  if(a.state==='running')stop(a,now);else start(a,now);
+  save();paint(i,true);
+}
+$('goAll').addEventListener('click',()=>{
+  const now=Date.now(); snap();
+  S.athletes.forEach((a,i)=>{if(a.state!=='running'&&a.state!=='done'&&inGroup(a,i))start(a,now)});
+  if(ending)setEnding(false);
+  if(picking){picking=false;picked.clear();renderGroups();goLabel()}
+  save();renderGrid();
+});
+$('undo').addEventListener('click',()=>{
+  const prev=undoStack.pop(); if(!prev)return;
+  S.athletes=JSON.parse(prev); save(); renderGrid();
+  $('undo').disabled=!undoStack.length;
+});
+$('undo').disabled=true;
+
+// ---- grid ----
+const tiles=[];
+function renderGrid(){
+  const g=$('grid'); g.innerHTML=''; tiles.length=0;
+  const n=S.athletes.length; g.style.setProperty('--cols',n<=4?2:n<=9?3:4);
+  S.athletes.forEach((a,i)=>{
+    const b=document.createElement('button'); b.className='tile'; b.id='tile'+i;
+    b.innerHTML='<span class="gp"></span><span class="nm"></span><span class="st"></span><span class="clk"></span><span class="sub"></span>';
+    b.addEventListener('pointerdown',e=>{if(e.button===0||e.pointerType!=='mouse'){e.preventDefault();tap(i)}});
+    b.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();tap(i)}});
+    g.appendChild(b); tiles.push(b); paint(i);
+  });
+}
+function paint(i,flash){
+  const a=S.athletes[i],b=tiles[i]; if(!b)return;
+  const now=Date.now(), last=a.reps[a.reps.length-1];
+  const tail=a.reps.slice(-4).map(r=>fmt(r.time,1)).join(' · '), repsLine=tail?(a.reps.length>4?'… ':'')+tail:'';
+  const over=a.state==='resting'&&S.restTarget>0&&now-a.lastStop>S.restTarget*1000;
+  b.className='tile '+a.state+(over?' over':'')+(picking&&picked.has(i)?' sel':'')+(ending&&a.state!=='done'?' endpick':'');
+  b.querySelector('.gp').textContent=a.group?a.group.slice(0,3).toUpperCase():'';
+  b.querySelector('.nm').textContent=a.name;
+  let st,clk,sub;
+  if(a.state==='running'){st=`Rep ${a.reps.length+1}${a.dist?' · '+a.dist:''}`;clk=fmt(now-a.t0);sub=repsLine||'running'}
+  else if(a.state==='resting'){st=(over?'Rest · over':'Rest')+(a.own?' · next '+a.own:'');clk=fmt(now-a.lastStop);sub=repsLine}
+  else if(a.state==='done'){const avg=a.reps.length?a.reps.reduce((s,r)=>s+r.time,0)/a.reps.length:null;
+    st='Finished';clk=a.reps.length+(a.reps.length===1?' rep':' reps');sub=avg!=null?'avg '+fmt(avg,1):'no reps'}
+  else{st='Ready'+(a.own?' · '+a.own:'');clk='0.0';sub=picking?'tap to pick':'tap to start'}
+  const showReps=(a.state==='running'||a.state==='resting')&&repsLine&&!ending;
+  if(ending)sub=a.state==='done'?'tap to resume':a.state==='running'?'tap: finish + end':'tap to end';
+  b.querySelector('.st').textContent=st;
+  b.querySelector('.clk').textContent=clk;
+  const sb=b.querySelector('.sub');sb.textContent=sub;sb.classList.toggle('reps',!!showReps);
+  b.setAttribute('aria-label',`${a.name}: ${st} ${clk}`);
+  if(flash){b.classList.remove('flash');void b.offsetWidth;b.classList.add('flash')}
+}
+setInterval(()=>S.athletes.forEach((a,i)=>{if(a.state==='running'||a.state==='resting')paint(i)}),100);
+
+// ---- live rep table ----
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function renderTable(){
+  const el=$('tbl'); if(!el)return;
+  const max=Math.max(1,...S.athletes.map(a=>a.reps.length+(a.state==='running'?1:0)));
+  let h='<table><thead><tr><th>Athlete</th>';
+  for(let n=1;n<=max;n++)h+=`<th>R${n}</th>`;
+  h+='<th>Avg</th></tr></thead><tbody>';
+  S.athletes.forEach((a,i)=>{
+    const same=a.reps.every(r=>r.dist===a.reps[0].dist); // best/avg only compare like with like
+    const best=a.reps.length>1&&same?Math.min(...a.reps.map(r=>r.time)):null;
+    h+=`<tr><td><button class="athbtn" data-i="${i}">${esc(a.name)}<span class="rs">${esc(a.own||S.distance||'set distance')}</span></button></td>`;
+    for(let n=0;n<max;n++){
+      const r=a.reps[n];
+      if(r)h+=`<td data-i="${i}" class="${r.time===best?'best':''}"><span class="t">${fmt(r.time,1)}</span>${pace(r)?`<span class="pc">${pace(r)}/mi</span>`:''}<span class="rs">${esc(r.dist||'—')}${r.rest!=null?' · r '+fmt(r.rest,1):''}</span></td>`;
+      else if(n===a.reps.length&&a.state==='running')h+=`<td data-i="${i}" class="live"><span class="t">…</span><span class="rs">${esc(a.dist||'running')}</span></td>`;
+      else h+='<td></td>';
+    }
+    const avg=a.reps.length&&same?a.reps.reduce((s,r)=>s+r.time,0)/a.reps.length:null;
+    h+=`<td class="avg">${avg!=null?fmt(avg,1):a.reps.length?'mixed':''}</td></tr>`;
+  });
+  el.innerHTML=h+'</tbody></table>';
+}
+$('tbl').addEventListener('click',e=>{const t=e.target.closest('[data-i]');if(t)openAth(+t.dataset.i)});
+
+// ---- per-athlete distances ----
+let athI=-1, athSnapped=false;
+function athChange(){if(!athSnapped){snap();athSnapped=true}}
+function setOwn(a,v){a.own=v;if(a.state==='running')a.dist=v||S.distance||''}
+function athChips(){
+  const a=S.athletes[athI],c=$('athChips');c.innerHTML='';
+  DISTS.forEach(d=>{const b=document.createElement('button');b.className='chip'+(a.own===d?' on':'');b.textContent=d;
+    b.addEventListener('click',()=>{athChange();setOwn(a,d);$('athDist').value=d;save();paint(athI);athChips()});c.appendChild(b)});
+}
+function openAth(i){
+  athI=i;athSnapped=false;const a=S.athletes[i];
+  $('athTitle').textContent=a.name;
+  $('athDist').value=a.own||'';$('athDist').placeholder='Board: '+(S.distance||'not set');
+  $('athGroup').hidden=!a.group;$('athGroup').textContent='Apply to all '+a.group;
+  athChips();
+  const el=$('athReps');el.innerHTML='';
+  if(!a.reps.length)el.innerHTML='<p>No completed reps yet. Finished reps appear here so you can correct their distance.</p>';
+  a.reps.forEach(r=>{
+    const row=document.createElement('div');row.className='repedit';
+    row.innerHTML=`<b>R${r.n}</b><span>${fmt(r.time,1)}</span><small></small>`;
+    const pc=row.querySelector('small'),showPace=()=>{pc.textContent=pace(r)?pace(r)+'/mi':''};showPace();
+    const inp=document.createElement('input');inp.value=r.dist||'';inp.id=`repd${i}_${r.n}`;inp.setAttribute('aria-label',`Rep ${r.n} distance`);inp.placeholder='distance';
+    inp.addEventListener('input',()=>{athChange();r.dist=inp.value.trim();showPace();save()});
+    row.appendChild(inp);el.appendChild(row);
+  });
+  open('sheetAth');
+}
+$('athDist').addEventListener('input',e=>{const a=S.athletes[athI];athChange();setOwn(a,e.target.value.trim());save();paint(athI);athChips()});
+$('athClear').addEventListener('click',()=>{const a=S.athletes[athI];athChange();setOwn(a,'');$('athDist').value='';save();paint(athI);athChips()});
+$('athGroup').addEventListener('click',e=>{
+  const a=S.athletes[athI];athChange();
+  S.athletes.forEach((b,k)=>{if(b.group===a.group){setOwn(b,a.own||'');paint(k)}});
+  save();e.target.textContent=`Applied to all ${a.group}`;
+});
+
+// ---- header fields ----
+$('sessName').value=S.name; $('dist').value=S.distance; $('restT').value=S.restTarget||'';
+$('sessName').addEventListener('input',e=>{S.name=e.target.value;save()});
+$('dist').addEventListener('input',e=>{S.distance=e.target.value.trim();save();chips();S.athletes.forEach((a,i)=>paint(i))});
+$('restT').addEventListener('input',e=>{S.restTarget=parseFloat(e.target.value)||0;save()});
+const DISTS=['100m','150m','200m','300m','400m','600m','800m','1000m','1200m','1600m','Mile'];
+function chips(){
+  const c=$('chips');c.innerHTML='';
+  DISTS.forEach(d=>{const b=document.createElement('button');b.className='chip'+(S.distance===d?' on':'');b.textContent=d;
+    b.addEventListener('click',()=>{S.distance=d;$('dist').value=d;save();chips()});c.appendChild(b)});
+}
+
+// ---- sheets ----
+function open(id){$(id).hidden=false}
+document.querySelectorAll('.sheet').forEach(s=>{
+  s.addEventListener('click',e=>{if(e.target===s||e.target.hasAttribute('data-close'))s.hidden=true});
+});
+$('openRoster').addEventListener('click',()=>{$('rosterText').value=S.athletes.map(a=>a.group?a.name+', '+a.group:a.name).join('\n');open('sheetRoster')});
+$('saveRoster').addEventListener('click',()=>{
+  const names=$('rosterText').value.split('\n').map(s=>s.trim()).filter(Boolean).slice(0,16);
+  if(!names.length)return; snap();
+  S.athletes=names.map((l,i)=>{const [n,g]=parse(l);const a=S.athletes[i]||mkAth(n,i,g);a.name=n;a.group=g;a.id=i;return a});
+  if(!groupList().includes(curGroup))curGroup='';
+  save();renderGrid();renderGroups();$('sheetRoster').hidden=true;
+});
+function archive(){ // saves current session to this phone; returns false if nothing recorded
+  if(!S.athletes.some(a=>a.reps.length))return false;
+  const list=store.get(KEY_SAVED)||[];
+  const clean=JSON.parse(JSON.stringify(S));
+  const i=list.findIndex(x=>x.id===S.id); if(i>=0)list[i]=clean;else list.unshift(clean);
+  store.set(KEY_SAVED,list); return true;
+}
+let armNew=false, armT;
+const NEW_LABEL='New session', note=$('newNote');
+$('newTop').addEventListener('click',e=>{
+  const b=e.currentTarget;
+  if(!armNew){armNew=true;b.classList.add('arm');b.textContent=S.athletes.some(a=>a.reps.length)?'Save & start new?':'Start new?';
+    clearTimeout(armT);armT=setTimeout(()=>{armNew=false;b.classList.remove('arm');b.textContent=NEW_LABEL},3500);return}
+  clearTimeout(armT);armNew=false;b.classList.remove('arm');b.textContent=NEW_LABEL;
+  const saved=archive(), prevName=S.name;
+  S=newSession(S.athletes.map(a=>a.group?a.name+', '+a.group:a.name)); undoStack=[];$('undo').disabled=true;
+  curGroup='';picking=false;picked.clear();if(ending)setEnding(false);
+  $('sessName').value=S.name;$('dist').value=S.distance;$('restT').value=S.restTarget;
+  save();renderGrid();chips();renderGroups();goLabel();
+  note.textContent=saved?`“${prevName}” saved to Sessions. New board ready.`:'New board ready.';
+  note.hidden=false;clearTimeout(note.t);note.t=setTimeout(()=>note.hidden=true,4000);
+});
+
+// ---- export ----
+function summary(sess){
+  const d=new Date(sess.created).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
+  let out=`${sess.name}\n${d}\n`;
+  sess.athletes.forEach(a=>{
+    if(!a.reps.length)return;
+    const avg=a.reps.reduce((s,r)=>s+r.time,0)/a.reps.length;
+    out+=`\n${a.name}${a.group?' ('+a.group+')':''} — ${a.reps.length} rep${a.reps.length>1?'s':''}, avg ${fmt(avg,1)}${a.state==='done'&&a.doneAt?', finished '+new Date(a.doneAt).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):''}\n`;
+    a.reps.forEach(r=>{out+=`  ${String(r.n).padStart(2)}  ${(r.dist||'').padEnd(6)} ${fmt(r.time,1).padStart(7)}${pace(r)?'   '+pace(r)+'/mi':''}${r.rest!=null?'   rest '+fmt(r.rest,1):''}\n`});
+  });
+  if(!sess.athletes.some(a=>a.reps.length))out+='\nNo reps recorded yet.\n';
+  return out;
+}
+function csv(sess){
+  const q=s=>`"${String(s).replace(/"/g,'""')}"`;
+  let out='session,date,athlete,group,rep,distance,time_sec,time,pace_per_mile,rest_before_sec,rest_before\n';
+  const d=new Date(sess.created).toISOString().slice(0,10);
+  sess.athletes.forEach(a=>a.reps.forEach(r=>{
+    out+=[q(sess.name),d,q(a.name),q(a.group||''),r.n,q(r.dist||''),secs(r.time),fmt(r.time,1),pace(r),r.rest!=null?secs(r.rest):'',r.rest!=null?fmt(r.rest,1):''].join(',')+'\n';
+  }));
+  return out;
+}
+function toast(m){$('toast').textContent=m;clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').textContent='',2500)}
+function copy(text,label){
+  const fb=$('fallback');
+  const fallback=()=>{fb.hidden=false;fb.value=text;fb.focus();fb.select();toast('Copy blocked here. Text is selected below; long-press to copy.')};
+  try{navigator.clipboard.writeText(text).then(()=>{fb.hidden=true;toast(label+' copied')},fallback)}catch(e){fallback()}
+}
+$('openExport').addEventListener('click',()=>{$('exportPre').textContent=summary(S);$('fallback').hidden=true;open('sheetExport')});
+$('copyText').addEventListener('click',()=>copy(summary(S),'Summary'));
+$('copyCsv').addEventListener('click',()=>copy(csv(S),'CSV'));
+$('saveSess').addEventListener('click',()=>{toast(archive()?'Session saved on this phone':'No reps recorded yet')});
+
+// ---- saved sessions ----
+function renderSessions(){
+  const list=store.get(KEY_SAVED)||[], el=$('sessList'); el.innerHTML='';
+  if(!list.length){el.innerHTML='<p>No saved sessions yet. Open Results and tap Save session.</p>';return}
+  list.forEach((s,i)=>{
+    const reps=s.athletes.reduce((n,a)=>n+a.reps.length,0);
+    const it=document.createElement('div');it.className='item';
+    it.innerHTML=`<div><b></b><small>${new Date(s.created).toLocaleDateString()} · ${s.athletes.length} athletes · ${reps} reps</small></div>`;
+    it.querySelector('b').textContent=s.name;
+    const cp=document.createElement('button');cp.textContent='Copy';
+    cp.addEventListener('click',()=>{navigator.clipboard?.writeText(summary(s)).then(()=>cp.textContent='Copied',()=>cp.textContent='Blocked')});
+    const ld=document.createElement('button');ld.textContent='Open';
+    ld.addEventListener('click',()=>{S=JSON.parse(JSON.stringify(s));undoStack=[];$('undo').disabled=true;
+      $('sessName').value=S.name;$('dist').value=S.distance;$('restT').value=S.restTarget||'';curGroup='';picking=false;save();renderGrid();chips();refresh();$('sheetSessions').hidden=true});
+    const del=document.createElement('button');del.textContent='Delete';
+    del.addEventListener('click',()=>{
+      if(!del.classList.contains('arm')){del.classList.add('arm');del.textContent='Sure?';setTimeout(()=>{del.classList.remove('arm');del.textContent='Delete'},3000);return}
+      list.splice(i,1);store.set(KEY_SAVED,list);renderSessions();
+    });
+    it.append(cp,ld,del);el.appendChild(it);
+  });
+}
+['openSessions','openSessions2'].forEach(id=>$(id).addEventListener('click',()=>{renderSessions();open('sheetSessions')}));
+
+// keep screen awake during practice
+async function wake(){try{await navigator.wakeLock?.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')wake()});
+wake();
+
+renderGrid();chips();renderGroups();goLabel();renderTable();
+</script>
+
+<script>
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+</script>
+</body>
+</html>
