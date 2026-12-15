@@ -99,7 +99,7 @@ button{cursor:pointer;touch-action:manipulation}
 .splits td .t{font-family:var(--display);font-size:16px;font-weight:600}
 .splits td .rs{display:block;font-size:10.5px;color:var(--muted)}
 .splits td .pc{display:block;font-size:11px;font-weight:600;color:var(--fg)}
-.repedit small{flex:none;color:var(--muted);font-size:12px}
+.repedit small{flex:1;min-width:0;color:var(--muted);font-size:12px}
 .splits td.best .t{color:var(--run);font-weight:700}
 .splits td.live .t{color:var(--run)}
 .splits td.avg{color:var(--muted)}
@@ -108,7 +108,14 @@ button{cursor:pointer;touch-action:manipulation}
 .splits td[data-i]{cursor:pointer}
 .repedit{display:flex;gap:8px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-variant-numeric:tabular-nums}
 .repedit b{flex:none;width:32px;color:var(--muted);font-size:12px}
-.repedit span{flex:1;font-family:var(--display);font-size:18px;font-weight:600}
+.repedit input.tin{width:84px;font-family:var(--display);font-size:18px;font-weight:600;padding:3px 8px}
+.repedit input.tin.bad{border-color:var(--over);color:var(--over)}
+.repedit{flex-wrap:wrap}
+.repedit .del{flex:none;border:1px solid var(--line);background:transparent;border-radius:6px;padding:6px 8px;font-size:12px;font-weight:600;color:var(--muted)}
+.repedit .del.arm{color:var(--over);border-color:var(--over)}
+.repedit .lps{flex-basis:100%;font-size:12px;color:var(--muted);padding-left:40px;line-height:1.4}
+.splits td .lp{display:block;font-size:10.5px;color:var(--muted);white-space:normal;max-width:140px;line-height:1.3}
+.field select{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 4px;width:100%}
 .repedit input{width:96px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
 .panel h3{font-family:var(--display);font-size:18px;margin:6px 0 0}
 .splits .empty{padding:12px;color:var(--muted);font-size:13px}
@@ -147,6 +154,7 @@ button{cursor:pointer;touch-action:manipulation}
 <div class="fields">
   <div class="field"><label for="dist">Rep distance</label><input id="dist" placeholder="400m"></div>
   <div class="field"><label for="restT">Rest target (sec)</label><input id="restT" inputmode="numeric" placeholder="90"></div>
+  <div class="field"><label for="splitEvery">Splits every</label><select id="splitEvery"><option value="0">Off</option><option value="100">100m</option><option value="200">200m</option><option value="400">400m</option></select></div>
 </div>
 <div class="chips" id="chips"></div>
 
@@ -160,7 +168,7 @@ button{cursor:pointer;touch-action:manipulation}
 </div>
 
 <div class="grid" id="grid"></div>
-<section class="splits"><h3>Rep times <small>pace per mile under each time · tap a row to set distances</small></h3><div class="tblwrap" id="tbl"></div></section>
+<section class="splits"><h3>Rep times <small>pace per mile under each time · tap a row to fix or delete reps</small></h3><div class="tblwrap" id="tbl"></div></section>
 <p class="hint">Tap a tile to start that athlete, tap again at the finish to record the rep and start their rest clock. GO starts every athlete in the chosen group who isn't running; choose Pick to tap tiles for a one-off group. Tiles turn red when rest passes the target. To finish an athlete's workout, tap End, then tap their tile (a running athlete gets their final rep recorded first). Tap a finished tile in End mode to bring them back. Athletes use the Rep distance at the top unless you give them their own: tap their row in Rep times. <button id="openSessions" class="chip" style="margin-left:4px">Saved sessions</button></p>
 
 <div class="sheet" id="sheetRoster" hidden><div class="panel">
@@ -203,7 +211,7 @@ const EXAMPLE=['Ana (example), Distance','Ben, Distance','Cora, Distance','Dev, 
 function parse(line){const i=line.lastIndexOf(',');return i>0?[line.slice(0,i).trim(),line.slice(i+1).trim()]:[line.trim(),'']}
 function today(){return new Date().toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}
 function mkAth(name,i,group){return {id:i,name,group:group||'',state:'idle',t0:0,lastStop:0,pendRest:null,dist:'',reps:[]}}
-function newSession(names){return {id:Date.now(),name:'Practice '+today(),distance:'400m',restTarget:90,created:Date.now(),athletes:names.map((l,i)=>{const [n,g]=parse(l);return mkAth(n,i,g)})}}
+function newSession(names){return {id:Date.now(),name:'Practice '+today(),distance:'400m',restTarget:90,splitEvery:0,created:Date.now(),athletes:names.map((l,i)=>{const [n,g]=parse(l);return mkAth(n,i,g)})}}
 
 let S=store.get(KEY_CUR)||newSession(EXAMPLE);
 let undoStack=[];
@@ -239,10 +247,15 @@ function pace(r){ // per-mile pace for a rep, "5:22", or '' when the distance ca
 // ---- timing actions ----
 function start(a,now){
   a.pendRest=a.state==='resting'?now-a.lastStop:null;
-  a.dist=a.own||S.distance||'';a.t0=now;a.state='running';
+  a.dist=a.own||S.distance||'';a.t0=now;a.state='running';a.splits=[];
 }
+// how many taps a rep takes: one per split mark, the last one finishes (800m at 200m splits = 4 taps)
+function splitTaps(dist){const iv=+S.splitEvery||0,mt=meters(dist);return iv&&mt?Math.max(1,Math.ceil(mt/iv-0.05)):1}
+function laps(spl,total){const c=(spl||[]).concat(total!=null?[total]:[]);return c.map((t,k)=>t-(k?c[k-1]:0))}
 function stop(a,now){
-  a.reps.push({n:a.reps.length+1,dist:a.dist,time:now-a.t0,rest:a.pendRest});
+  const rep={n:a.reps.length+1,dist:a.dist,time:now-a.t0,rest:a.pendRest};
+  if(a.splits&&a.splits.length){rep.splits=a.splits.slice();rep.si=+S.splitEvery||0}
+  a.reps.push(rep);a.splits=[];
   a.state='resting';a.lastStop=now;
 }
 let curGroup='', picking=false, picked=new Set(), ending=false;
@@ -268,7 +281,10 @@ function tap(i){
   if(S.athletes[i].state==='done')return;
   if(picking){picked.has(i)?picked.delete(i):picked.add(i);paint(i);goLabel();return}
   const now=Date.now(); const a=S.athletes[i]; snap();
-  if(a.state==='running')stop(a,now);else start(a,now);
+  if(a.state==='running'){
+    if((a.splits||[]).length+1<splitTaps(a.dist)){a.splits=(a.splits||[]).concat(now-a.t0);save();paint(i,true);return}
+    stop(a,now);
+  }else start(a,now);
   save();paint(i,true);
 }
 $('goAll').addEventListener('click',()=>{
@@ -307,12 +323,16 @@ function paint(i,flash){
   b.querySelector('.gp').textContent=a.group?a.group.slice(0,3).toUpperCase():'';
   b.querySelector('.nm').textContent=a.name;
   let st,clk,sub;
-  if(a.state==='running'){st=`Rep ${a.reps.length+1}${a.dist?' · '+a.dist:''}`;clk=fmt(now-a.t0);sub=repsLine||'running'}
+  let splitLine='';
+  if(a.state==='running'){const need=splitTaps(a.dist);
+    if(need>1){const k=(a.splits||[]).length,mark=k+1<need?(k+1)*S.splitEvery+'m':'finish';
+      splitLine=laps(a.splits).map(x=>fmt(x,1)).join(' · ')+(k?' · ':'')+'next: '+mark}
+    st=`Rep ${a.reps.length+1}${a.dist?' · '+a.dist:''}`;clk=fmt(now-a.t0);sub=splitLine||repsLine||'running'}
   else if(a.state==='resting'){st=(over?'Rest · over':'Rest')+(a.own?' · next '+a.own:'');clk=fmt(now-a.lastStop);sub=repsLine}
   else if(a.state==='done'){const avg=a.reps.length?a.reps.reduce((s,r)=>s+r.time,0)/a.reps.length:null;
     st='Finished';clk=a.reps.length+(a.reps.length===1?' rep':' reps');sub=avg!=null?'avg '+fmt(avg,1):'no reps'}
   else{st='Ready'+(a.own?' · '+a.own:'');clk='0.0';sub=picking?'tap to pick':'tap to start'}
-  const showReps=(a.state==='running'||a.state==='resting')&&repsLine&&!ending;
+  const showReps=(a.state==='running'||a.state==='resting')&&(repsLine||splitLine)&&!ending;
   if(ending)sub=a.state==='done'?'tap to resume':a.state==='running'?'tap: finish + end':'tap to end';
   b.querySelector('.st').textContent=st;
   b.querySelector('.clk').textContent=clk;
@@ -336,7 +356,7 @@ function renderTable(){
     h+=`<tr><td><button class="athbtn" data-i="${i}">${esc(a.name)}<span class="rs">${esc(a.own||S.distance||'set distance')}</span></button></td>`;
     for(let n=0;n<max;n++){
       const r=a.reps[n];
-      if(r)h+=`<td data-i="${i}" class="${r.time===best?'best':''}"><span class="t">${fmt(r.time,1)}</span>${pace(r)?`<span class="pc">${pace(r)}/mi</span>`:''}<span class="rs">${esc(r.dist||'—')}${r.rest!=null?' · r '+fmt(r.rest,1):''}</span></td>`;
+      if(r)h+=`<td data-i="${i}" class="${r.time===best?'best':''}"><span class="t">${fmt(r.time,1)}</span>${pace(r)?`<span class="pc">${pace(r)}/mi</span>`:''}${r.splits?`<span class="lp">${laps(r.splits,r.time).map(x=>fmt(x,1)).join(' · ')}</span>`:''}<span class="rs">${esc(r.dist||'—')}${r.rest!=null?' · r '+fmt(r.rest,1):''}</span></td>`;
       else if(n===a.reps.length&&a.state==='running')h+=`<td data-i="${i}" class="live"><span class="t">…</span><span class="rs">${esc(a.dist||'running')}</span></td>`;
       else h+='<td></td>';
     }
@@ -356,6 +376,11 @@ function athChips(){
   DISTS.forEach(d=>{const b=document.createElement('button');b.className='chip'+(a.own===d?' on':'');b.textContent=d;
     b.addEventListener('click',()=>{athChange();setOwn(a,d);$('athDist').value=d;save();paint(athI);athChips()});c.appendChild(b)});
 }
+function parseTime(v){ // "68.4", "1:08.4" or "4:52" -> ms; null if unreadable
+  const m=String(v).trim().match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/); if(!m)return null;
+  const sec=parseFloat(m[2]); if(m[1]&&sec>=60)return null;
+  const t=(m[1]?+m[1]*60:0)+sec; return t>0?Math.round(t*1000):null;
+}
 function openAth(i){
   athI=i;athSnapped=false;const a=S.athletes[i];
   $('athTitle').textContent=a.name;
@@ -363,14 +388,40 @@ function openAth(i){
   $('athGroup').hidden=!a.group;$('athGroup').textContent='Apply to all '+a.group;
   athChips();
   const el=$('athReps');el.innerHTML='';
-  if(!a.reps.length)el.innerHTML='<p>No completed reps yet. Finished reps appear here so you can correct their distance.</p>';
+  if(!a.reps.length)el.innerHTML='<p>No completed reps yet. Finished reps appear here so you can correct their time or distance, or delete them. Times can be typed as 68.4 or 1:08.4.</p>';
   a.reps.forEach(r=>{
     const row=document.createElement('div');row.className='repedit';
-    row.innerHTML=`<b>R${r.n}</b><span>${fmt(r.time,1)}</span><small></small>`;
+    row.innerHTML=`<b>R${r.n}</b><input class="tin" id="rept${i}_${r.n}" aria-label="Rep ${r.n} time" autocomplete="off"><small></small>`;
     const pc=row.querySelector('small'),showPace=()=>{pc.textContent=pace(r)?pace(r)+'/mi':''};showPace();
+    const tin=row.querySelector('.tin');tin.value=fmt(r.time,1);
+    tin.addEventListener('change',()=>{ // fix a missed finish: retype the rep time
+      const ms=parseTime(tin.value); if(ms==null){tin.classList.add('bad');return}
+      tin.classList.remove('bad'); athChange();
+      const d=r.time-ms, nx=a.reps[a.reps.indexOf(r)+1]; r.time=ms;
+      // keep rest figures honest: the finish moved, so the rest after it changes by the same amount
+      if(nx){if(nx.rest!=null)nx.rest=Math.max(0,nx.rest+d)}
+      else if(a.state==='running'){if(a.pendRest!=null)a.pendRest=Math.max(0,a.pendRest+d)}
+      else if(a.state==='resting'||a.state==='done')a.lastStop-=d;
+      tin.value=fmt(ms,1); showPace(); save(); paint(i);
+    });
     const inp=document.createElement('input');inp.value=r.dist||'';inp.id=`repd${i}_${r.n}`;inp.setAttribute('aria-label',`Rep ${r.n} distance`);inp.placeholder='distance';
     inp.addEventListener('input',()=>{athChange();r.dist=inp.value.trim();showPace();save()});
-    row.appendChild(inp);el.appendChild(row);
+    const del=document.createElement('button');del.className='del';del.textContent='Delete';del.setAttribute('aria-label',`Delete rep ${r.n}`);
+    del.addEventListener('click',()=>{
+      if(!del.classList.contains('arm')){del.classList.add('arm');del.textContent='Sure?';setTimeout(()=>{del.classList.remove('arm');del.textContent='Delete'},3000);return}
+      athChange(); const k=a.reps.indexOf(r), nx=a.reps[k+1];
+      // the deleted rep's time and the rest before it become part of the rest that follows
+      if(nx){if(nx.rest!=null&&r.rest!=null)nx.rest+=r.rest+r.time;else if(nx.rest!=null)nx.rest=null}
+      else if(a.state==='running'){a.pendRest=a.pendRest!=null&&r.rest!=null?a.pendRest+r.time+r.rest:null}
+      else if(a.state==='resting'){if(r.rest!=null)a.lastStop-=r.time+r.rest;else if(a.reps.length===1)a.state='idle'}
+      a.reps.splice(k,1); a.reps.forEach((x,j)=>x.n=j+1);
+      save(); paint(i); openAth(i);
+    });
+    row.append(inp,del);
+    if(r.splits){const lp=document.createElement('div');lp.className='lps';
+      lp.textContent='Splits: '+r.splits.map((t,j)=>`${(j+1)*(r.si||0)}m ${fmt(t,1)}`).join(' · ')+' · laps '+laps(r.splits,r.time).map(x=>fmt(x,1)).join(', ');
+      row.appendChild(lp)}
+    el.appendChild(row);
   });
   open('sheetAth');
 }
@@ -387,6 +438,8 @@ $('sessName').value=S.name; $('dist').value=S.distance; $('restT').value=S.restT
 $('sessName').addEventListener('input',e=>{S.name=e.target.value;save()});
 $('dist').addEventListener('input',e=>{S.distance=e.target.value.trim();save();chips();S.athletes.forEach((a,i)=>paint(i))});
 $('restT').addEventListener('input',e=>{S.restTarget=parseFloat(e.target.value)||0;save()});
+$('splitEvery').value=String(S.splitEvery||0);
+$('splitEvery').addEventListener('change',e=>{S.splitEvery=+e.target.value;save();S.athletes.forEach((a,i)=>paint(i))});
 const DISTS=['100m','150m','200m','300m','400m','600m','800m','1000m','1200m','1600m','Mile'];
 function chips(){
   const c=$('chips');c.innerHTML='';
@@ -422,7 +475,7 @@ $('newTop').addEventListener('click',e=>{
     clearTimeout(armT);armT=setTimeout(()=>{armNew=false;b.classList.remove('arm');b.textContent=NEW_LABEL},3500);return}
   clearTimeout(armT);armNew=false;b.classList.remove('arm');b.textContent=NEW_LABEL;
   const saved=archive(), prevName=S.name;
-  S=newSession(S.athletes.map(a=>a.group?a.name+', '+a.group:a.name)); undoStack=[];$('undo').disabled=true;
+  const keepSplit=S.splitEvery||0;S=newSession(S.athletes.map(a=>a.group?a.name+', '+a.group:a.name));S.splitEvery=keepSplit; undoStack=[];$('undo').disabled=true;
   curGroup='';picking=false;picked.clear();if(ending)setEnding(false);
   $('sessName').value=S.name;$('dist').value=S.distance;$('restT').value=S.restTarget;
   save();renderGrid();chips();renderGroups();goLabel();
@@ -438,17 +491,17 @@ function summary(sess){
     if(!a.reps.length)return;
     const avg=a.reps.reduce((s,r)=>s+r.time,0)/a.reps.length;
     out+=`\n${a.name}${a.group?' ('+a.group+')':''} — ${a.reps.length} rep${a.reps.length>1?'s':''}, avg ${fmt(avg,1)}${a.state==='done'&&a.doneAt?', finished '+new Date(a.doneAt).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):''}\n`;
-    a.reps.forEach(r=>{out+=`  ${String(r.n).padStart(2)}  ${(r.dist||'').padEnd(6)} ${fmt(r.time,1).padStart(7)}${pace(r)?'   '+pace(r)+'/mi':''}${r.rest!=null?'   rest '+fmt(r.rest,1):''}\n`});
+    a.reps.forEach(r=>{out+=`  ${String(r.n).padStart(2)}  ${(r.dist||'').padEnd(6)} ${fmt(r.time,1).padStart(7)}${pace(r)?'   '+pace(r)+'/mi':''}${r.rest!=null?'   rest '+fmt(r.rest,1):''}\n${r.splits?'        laps '+laps(r.splits,r.time).map(x=>fmt(x,1)).join(', ')+'\n':''}`});
   });
   if(!sess.athletes.some(a=>a.reps.length))out+='\nNo reps recorded yet.\n';
   return out;
 }
 function csv(sess){
   const q=s=>`"${String(s).replace(/"/g,'""')}"`;
-  let out='session,date,athlete,group,rep,distance,time_sec,time,pace_per_mile,rest_before_sec,rest_before\n';
+  let out='session,date,athlete,group,rep,distance,time_sec,time,pace_per_mile,rest_before_sec,rest_before,lap_times\n';
   const d=new Date(sess.created).toISOString().slice(0,10);
   sess.athletes.forEach(a=>a.reps.forEach(r=>{
-    out+=[q(sess.name),d,q(a.name),q(a.group||''),r.n,q(r.dist||''),secs(r.time),fmt(r.time,1),pace(r),r.rest!=null?secs(r.rest):'',r.rest!=null?fmt(r.rest,1):''].join(',')+'\n';
+    out+=[q(sess.name),d,q(a.name),q(a.group||''),r.n,q(r.dist||''),secs(r.time),fmt(r.time,1),pace(r),r.rest!=null?secs(r.rest):'',r.rest!=null?fmt(r.rest,1):'',q(r.splits?laps(r.splits,r.time).map(x=>fmt(x,1)).join(' | '):'')].join(',')+'\n';
   }));
   return out;
 }
@@ -476,7 +529,7 @@ function renderSessions(){
     cp.addEventListener('click',()=>{navigator.clipboard?.writeText(summary(s)).then(()=>cp.textContent='Copied',()=>cp.textContent='Blocked')});
     const ld=document.createElement('button');ld.textContent='Open';
     ld.addEventListener('click',()=>{S=JSON.parse(JSON.stringify(s));undoStack=[];$('undo').disabled=true;
-      $('sessName').value=S.name;$('dist').value=S.distance;$('restT').value=S.restTarget||'';curGroup='';picking=false;save();renderGrid();chips();refresh();$('sheetSessions').hidden=true});
+      $('sessName').value=S.name;$('dist').value=S.distance;$('restT').value=S.restTarget||'';$('splitEvery').value=String(S.splitEvery||0);curGroup='';picking=false;save();renderGrid();chips();refresh();$('sheetSessions').hidden=true});
     const del=document.createElement('button');del.textContent='Delete';
     del.addEventListener('click',()=>{
       if(!del.classList.contains('arm')){del.classList.add('arm');del.textContent='Sure?';setTimeout(()=>{del.classList.remove('arm');del.textContent='Delete'},3000);return}
