@@ -198,7 +198,10 @@ button{cursor:pointer;touch-action:manipulation}
 
 <div class="sheet" id="sheetSessions" hidden><div class="panel">
   <h2>Saved sessions <button data-close>Done</button></h2>
-  <p>Saved on this phone's browser only. Use Copy summary or Copy CSV to archive results in email, Drive or a spreadsheet.</p>
+  <p>Saved on this device only. Make a backup file to keep them safe or move them to another device.</p>
+  <div class="row"><button class="pri" id="bkSave">Save backup file</button><button id="bkLoadBtn">Load backup file</button></div>
+  <input type="file" id="bkFile" accept=".json,.txt,application/json,text/plain" hidden>
+  <div class="toast" id="bkMsg" aria-live="polite"></div>
   <div class="list" id="sessList"></div>
 </div></div>
 
@@ -538,7 +541,44 @@ function renderSessions(){
     it.append(cp,ld,del);el.appendChild(it);
   });
 }
-['openSessions','openSessions2'].forEach(id=>$(id).addEventListener('click',()=>{renderSessions();open('sheetSessions')}));
+['openSessions','openSessions2'].forEach(id=>$(id).addEventListener('click',()=>{renderSessions();bkStatus();open('sheetSessions')}));
+
+// ---- backup: every saved session plus the current board, as one file ----
+const KEY_BK='tsb_lastBackup';
+function bkStatus(m){const last=store.get(KEY_BK);$('bkMsg').textContent=m||(last?'Last backup: '+new Date(last).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'No backup made on this device yet.')}
+$('bkSave').addEventListener('click',async()=>{
+  const data={app:'track-split-board',format:1,exported:Date.now(),current:S,sessions:store.get(KEY_SAVED)||[]};
+  const text=JSON.stringify(data), day=new Date().toISOString().slice(0,10), n=data.sessions.length;
+  const done=how=>{store.set(KEY_BK,Date.now());bkStatus(`Backup ${how}: ${n} saved session${n===1?'':'s'} plus the current board.`)};
+  // Share sheet first (Save to Drive, email, Files); .txt because Android only shares common file types
+  try{
+    const f=new File([text],`split-board-backup-${day}.txt`,{type:'text/plain'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Track Split Board backup'});done('shared');return}
+  }catch(e){if(e&&e.name==='AbortError'){bkStatus('Backup cancelled.');return}}
+  try{
+    const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+    const a=document.createElement('a');a.href=url;a.download=`split-board-backup-${day}.json`;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),5000);done('downloaded');
+  }catch(e){bkStatus('This screen can\'t save files. Open the installed app to make a backup.')}
+});
+$('bkLoadBtn').addEventListener('click',()=>{$('bkFile').value='';$('bkFile').click()});
+$('bkFile').addEventListener('change',async e=>{
+  const file=e.target.files[0]; if(!file)return;
+  let data; try{data=JSON.parse(await file.text())}catch(err){data=null}
+  if(!data||data.app!=='track-split-board'||!Array.isArray(data.sessions)){bkStatus('That file isn\'t a Track Split Board backup.');return}
+  // merge: add sessions this device doesn't have; never overwrite or delete anything here
+  const list=store.get(KEY_SAVED)||[], have=new Set(list.map(s=>s.id)); let added=0;
+  data.sessions.forEach(s=>{if(s&&s.id&&Array.isArray(s.athletes)&&!have.has(s.id)){list.push(s);have.add(s.id);added++}});
+  list.sort((a,b)=>b.created-a.created); store.set(KEY_SAVED,list);
+  // the backup's board replaces this one only if nothing has been timed here yet
+  let board='';
+  if(data.current&&Array.isArray(data.current.athletes)&&!S.athletes.some(a=>a.reps.length)){
+    S=data.current;undoStack=[];$('undo').disabled=true;curGroup='';picking=false;picked.clear();
+    $('sessName').value=S.name;$('dist').value=S.distance||'';$('restT').value=S.restTarget||'';$('splitEvery').value=String(S.splitEvery||0);
+    save();renderGrid();chips();refresh();board=' Roster and board restored.';
+  }
+  renderSessions();bkStatus(`Loaded ${added} new session${added===1?'':'s'}${added<data.sessions.length?` (${data.sessions.length-added} already here)`:''}.${board}`);
+});
 
 // keep screen awake during practice
 async function wake(){try{await navigator.wakeLock?.request('screen')}catch(e){}}
